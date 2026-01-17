@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marca10</title>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  padding: 10px;
+  text-align: center;
+  background: #f5f5f5;
+}
+
+.hidden { display: none; }
+
+button {
+  padding: 10px 15px;
+  font-size: 16px;
+  margin: 5px;
+}
+
+input {
+  padding: 8px;
+  font-size: 16px;
+}
+
+table {
+  margin: 15px auto;
+  border-collapse: collapse;
+  background: white;
+}
+
+th {
+  background: #333;
+  color: white;
+  padding: 6px;
+}
+
+td {
+  border: 1px solid #ccc;
+  padding: 10px;
+  width: 32px;
+  cursor: pointer;
+}
+
+td.marked {
+  background: #4caf50;
+  color: white;
+  cursor: not-allowed;
+}
+
+td.selected {
+  background: #ff9800;
+  color: white;
+}
+
+table.active {
+  outline: 3px solid #ff9800;
+  box-shadow: 0 0 10px rgba(255,152,0,0.6);
+}
+
+#dice {
+  font-size: 32px;
+  margin: 10px;
+  height: 40px;
+}
+
+#message {
+  min-height: 24px;
+  font-weight: bold;
+}
+
+.message-info { color: #333; }
+.message-error { color: #c62828; }
+.message-success { color: #2e7d32; }
+
+.shake {
+  animation: shake 0.3s;
+}
+
+@keyframes shake {
+  0% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  50% { transform: translateX(6px); }
+  75% { transform: translateX(-6px); }
+  100% { transform: translateX(0); }
+}
+</style>
+</head>
+
+<body>
+
+<div id="setup">
+  <h2>Adicionar jogadores</h2>
+  <input id="playerInput" placeholder="Nome do jogador">
+  <button onclick="addPlayer()">Adicionar</button>
+  <ul id="playerList"></ul>
+  <button onclick="startGame()">Iniciar jogo</button>
+</div>
+
+<div id="game" class="hidden">
+  <h2 id="turnInfo"></h2>
+
+  <button id="rollBtn" onclick="rollDice()">🎲 Rolar dados</button>
+  <div id="dice">🎲 🎲</div>
+
+  <div id="message" class="message-info"></div>
+
+  <div id="tables"></div>
+
+  <button onclick="nextTurn()">Próximo jogador</button>
+  <button onclick="resetGame()">Novo jogo</button>
+</div>
+
+<script>
+let players = [];
+let current = 0;
+let diceSum = null;
+let selectedNumbers = [];
+let hasPlayedThisTurn = false;
+let finishOrder = [];
+
+const diceFaces = ["⚀","⚁","⚂","⚃","⚄","⚅"];
+const digitEmoji = ["0️⃣","1️⃣","2️⃣","3️⃣","4️⃣","5️⃣","6️⃣","7️⃣","8️⃣","9️⃣"];
+
+function addPlayer() {
+  const input = document.getElementById("playerInput");
+  if (!input.value) return;
+
+  players.push({
+    name: input.value,
+    numbers: Array(10).fill(false),
+    finished: false,
+    displayName: input.value
+  });
+
+  const li = document.createElement("li");
+  li.textContent = input.value;
+  document.getElementById("playerList").appendChild(li);
+  input.value = "";
+}
+
+function startGame() {
+  if (players.length < 2) return alert("Adicione pelo menos 2 jogadores.");
+  document.getElementById("setup").classList.add("hidden");
+  document.getElementById("game").classList.remove("hidden");
+  updateTurn();
+  renderTables();
+}
+
+function updateTurn() {
+  hasPlayedThisTurn = false;
+  diceSum = null;
+  selectedNumbers = [];
+  document.getElementById("dice").textContent = "🎲 🎲";
+  document.getElementById("rollBtn").disabled = false;
+  document.getElementById("turnInfo").textContent =
+    `Vez de: ${players[current].displayName}`;
+  setMessage("Role os dados", "info");
+}
+
+function rollDice() {
+  if (hasPlayedThisTurn || diceSum !== null) return;
+
+  playSound(600, 0.1);
+  vibrate([40]);
+
+  let rolls = 10;
+  const interval = setInterval(() => {
+    document.getElementById("dice").textContent =
+      `${diceFaces[Math.floor(Math.random()*6)]} ${diceFaces[Math.floor(Math.random()*6)]}`;
+    if (--rolls === 0) {
+      clearInterval(interval);
+      const d1 = Math.ceil(Math.random()*6);
+      const d2 = Math.ceil(Math.random()*6);
+      diceSum = d1 + d2;
+      document.getElementById("dice").textContent =
+        `${diceFaces[d1-1]} ${diceFaces[d2-1]} = ${diceSum}`;
+      setMessage("Marque 1 ou 2 números", "info");
+    }
+  }, 70);
+}
+
+/* ---------- TABLES ---------- */
+function renderTables() {
+  const area = document.getElementById("tables");
+  area.innerHTML = "";
+
+  players.forEach((player, pIndex) => {
+    const table = document.createElement("table");
+    if (pIndex === current) table.classList.add("active");
+
+    table.innerHTML = `<tr><th colspan="10">${player.displayName}</th></tr>`;
+    const row = document.createElement("tr");
+
+    for (let i = 1; i <= 10; i++) {
+      const td = document.createElement("td");
+      td.textContent = i;
+
+      if (player.numbers[i-1]) td.classList.add("marked");
+      if (pIndex === current && selectedNumbers.includes(i))
+        td.classList.add("selected");
+
+      td.onclick = () => selectNumber(pIndex, i);
+      row.appendChild(td);
+    }
+
+    table.appendChild(row);
+    area.appendChild(table);
+  });
+}
+
+function selectNumber(playerIndex, number) {
+  if (playerIndex !== current || hasPlayedThisTurn || !diceSum) return;
+
+  const player = players[playerIndex];
+  if (player.numbers[number-1]) return;
+
+  if (!selectedNumbers.includes(number) && selectedNumbers.length === 2) {
+    errorFeedback("Máximo 2 números");
+    return;
+  }
+
+  selectedNumbers.includes(number)
+    ? selectedNumbers = selectedNumbers.filter(n => n !== number)
+    : selectedNumbers.push(number);
+
+  const sum = selectedNumbers.reduce((a,b)=>a+b,0);
+
+  if ((selectedNumbers.length <= 2) && sum === diceSum) {
+    selectedNumbers.forEach(n => player.numbers[n-1] = true);
+    selectedNumbers = [];
+    diceSum = null;
+    hasPlayedThisTurn = true;
+    document.getElementById("rollBtn").disabled = true;
+
+    successFeedback("Marcação válida ✔");
+
+    if (player.numbers.every(n=>n)) finishPlayer(player);
+  }
+  else if (sum > diceSum) {
+    errorFeedback("Soma inválida");
+    selectedNumbers = [];
+  }
+
+  renderTables();
+}
+
+function errorFeedback(msg) {
+  triggerShake();
+  playSound(200,0.15);
+  vibrate([40,30,40]);
+  setMessage(msg,"error");
+}
+
+function successFeedback(msg) {
+  playSound(900,0.15);
+  vibrate([80]);
+  setMessage(msg,"success");
+}
+
+function triggerShake() {
+  const t = document.querySelector("table.active");
+  if (!t) return;
+  t.classList.remove("shake");
+  void t.offsetWidth;
+  t.classList.add("shake");
+}
+
+function setMessage(text,type) {
+  const m = document.getElementById("message");
+  m.textContent = text;
+  m.className = `message-${type}`;
+}
+
+/* ---------- FINISH ---------- */
+function finishPlayer(player) {
+  finishOrder.push(player);
+  const pos = finishOrder.length;
+  player.finished = true;
+  player.displayName =
+    `${player.name} (${numberToEmoji(pos)}🏆)`;
+  vibrate([100,50,100]);
+  alert(`${player.name} terminou em ${pos}º!`);
+}
+
+/* ---------- HELPERS ---------- */
+function numberToEmoji(n) {
+  return String(n).split("").map(d=>digitEmoji[d]).join("");
+}
+
+function playSound(freq,duration) {
+  const ctx = new AudioContext();
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.frequency.value = freq;
+  o.connect(g);
+  g.connect(ctx.destination);
+  o.start();
+  g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+  o.stop(ctx.currentTime + duration);
+}
+
+function vibrate(pattern) {
+  if (navigator.vibrate) navigator.vibrate(pattern);
+}
+
+function nextTurn() {
+  do {
+    current = (current + 1) % players.length;
+  } while (players[current].finished);
+
+  updateTurn();
+  renderTables();
+}
+
+function resetGame() {
+  if (confirm("Iniciar um novo jogo?")) location.reload();
+}
+</script>
+
+</body>
+</html>
